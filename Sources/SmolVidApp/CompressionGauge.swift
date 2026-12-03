@@ -111,20 +111,29 @@ struct CompressionGauge: View {
 
     /// The full arc at maximum: hot colors that swirl around the dial and a pulsing glow.
     private var fieryProgress: some View {
-        TimelineView(.animation(paused: reduceMotion)) { timeline in
+        swirlingProgress(1, colors: Self.fireColors, glow: .red, speed: 120)
+    }
+
+    private static let fireColors: [Color] = [.yellow, .orange, .red, .pink, .red, .orange, .yellow]
+    private static let purpleColors: [Color] = [Theme.lavender, Theme.violet, Theme.grape, Theme.violet, Theme.lavender]
+
+    /// The arc filled to `level` with colors that swirl around the dial at `speed` degrees a second,
+    /// and a glow that pulses with them.
+    private func swirlingProgress(_ level: Double, colors: [Color], glow: Color, speed: Double, paused: Bool = false) -> some View {
+        TimelineView(.animation(paused: reduceMotion || paused)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            let phase = (t * 120).truncatingRemainder(dividingBy: 360)
-            placeArc(arc(to: 1)
+            let phase = (t * speed).truncatingRemainder(dividingBy: 360)
+            placeArc(arc(to: level)
                 .stroke(
                     AngularGradient(
-                        colors: [.yellow, .orange, .red, .pink, .red, .orange, .yellow],
+                        colors: colors,
                         center: .center,
                         startAngle: .degrees(phase),
                         endAngle: .degrees(phase + 360)
                     ),
                     style: StrokeStyle(lineWidth: trackWidth, lineCap: .round)
                 ))
-                .shadow(color: .red.opacity(0.45 + 0.2 * sin(t * 4)), radius: 6)
+                .shadow(color: glow.opacity(0.45 + 0.2 * sin(t * speed / 30)), radius: 6)
         }
     }
 
@@ -203,19 +212,18 @@ struct CompressionGauge: View {
 
     // MARK: Back
 
-    /// The dial's back, shown during a run: the run's progress fills the track with the knob riding
-    /// its tip, while rings squeeze in toward the middle behind the percentage and the profile's name.
+    /// The dial's back, shown during a run: the run's progress fills the track with swirling colors,
+    /// like the dial at maximum but a little faster, with the knob riding its tip.
     private func backFace(_ profile: CompressionProfile) -> some View {
         let fraction = min(max(model.runProgress, 0), 1)
+        let maximum = !model.isCustomized(profile.id) && position(of: profile) > 0.999
         return ZStack {
             face
-            TimelineView(.animation(paused: reduceMotion || !model.isCompressing)) { timeline in
-                squeezingRings(at: timeline.date.timeIntervalSinceReferenceDate)
-            }
             track
-            progress(fraction, custom: false)
-            TimelineView(.animation(paused: reduceMotion || !model.isCompressing)) { timeline in
-                glint(fraction, at: timeline.date.timeIntervalSinceReferenceDate)
+            if maximum {
+                swirlingProgress(fraction, colors: Self.fireColors, glow: .red, speed: 180, paused: !model.isCompressing)
+            } else {
+                swirlingProgress(fraction, colors: Self.purpleColors, glow: Theme.violet, speed: 180, paused: !model.isCompressing)
             }
             knob(fraction)
             VStack(spacing: 1) {
@@ -229,7 +237,11 @@ struct CompressionGauge: View {
                     .lineLimit(1)
                 Text(profile.name)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [Theme.violet, Theme.grape], startPoint: .top, endPoint: .bottom))
+                    .foregroundStyle(LinearGradient(
+                        colors: maximum ? [.orange, .red] : [Theme.violet, Theme.grape],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -237,38 +249,6 @@ struct CompressionGauge: View {
         }
         .frame(width: diameter, height: diameter)
         .animation(.easeOut(duration: 0.4), value: fraction)
-    }
-
-    /// Faint purple rings that shrink toward the center and fade, one after another, like something being squeezed.
-    private func squeezingRings(at time: TimeInterval) -> some View {
-        let count = 3
-        return ZStack {
-            ForEach(0..<count, id: \.self) { index in
-                let phase = (time / 2.4 + Double(index) / Double(count)).truncatingRemainder(dividingBy: 1)
-                Circle()
-                    .stroke(Theme.violet, lineWidth: 1.5)
-                    .frame(width: radius * 1.6, height: radius * 1.6)
-                    .scaleEffect(1 - 0.6 * phase)
-                    .opacity(sin(phase * .pi) * 0.3)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    /// A short highlight that runs along the filled part of the track, like light catching on it.
-    private func glint(_ fraction: Double, at time: TimeInterval) -> some View {
-        let phase = (time / 1.8).truncatingRemainder(dividingBy: 1)
-        let end = sweep / 360 * fraction * phase
-        let length = min(end, 0.06)
-        return placeArc(Circle()
-            .trim(from: end - length, to: end)
-            .stroke(
-                LinearGradient(colors: [.white.opacity(0), .white.opacity(0.7)], startPoint: .leading, endPoint: .trailing),
-                style: StrokeStyle(lineWidth: trackWidth - 4, lineCap: .round)
-            ))
-            .opacity(fraction > 0.02 ? sin(phase * .pi) : 0)
-            .blendMode(.plusLighter)
-            .allowsHitTesting(false)
     }
 
     // MARK: Geometry
