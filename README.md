@@ -37,6 +37,8 @@ Homebrew (`brew install ffmpeg`). The Homebrew cask installs it for you.
   resolutions and lengths. Select either one and press Space to Quick Look it (even when the original
   is in the Trash), or drag it out like any file.
 - **Compare**: play both side by side, in sync, and switch which one you hear.
+- **Revert**: changed your mind? Revert a file, a batch or an entry in the history to the original:
+  the compressed file goes to the Trash and a replaced original comes back from it.
 - **History**: every compressed file is listed in the sidebar; select one to show it again.
 - **Command-line tool** `smolvid` with the same profiles, for batches and folders.
 

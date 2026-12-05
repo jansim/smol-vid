@@ -33,6 +33,11 @@ struct SmolVidApp: App {
                 }
                 Button("Reset Profile") { model.resetProfile(model.selectedProfileID) }
                     .disabled(!model.isCustomized(model.selectedProfileID) || model.isCompressing)
+                Button(model.isBatch ? "Revert All to Originals" : "Revert to Original") {
+                    model.revert(model.revertible)
+                }
+                .keyboardShortcut("z", modifiers: [.command, .option])
+                .disabled(model.revertible.isEmpty)
                 Divider()
                 Button("Compare Before and After") { model.compareItem = model.current }
                     .keyboardShortcut("y", modifiers: [.command, .option])

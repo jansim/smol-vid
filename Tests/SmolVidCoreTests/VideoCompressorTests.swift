@@ -233,6 +233,57 @@ final class VideoCompressorTests: XCTestCase {
         }
     }
 
+    func testRevertTrashesTheCompressedFile() throws {
+        let input = try makeVideo(named: "clip.mp4", width: 640, height: 360)
+        let result = try compress(input, .high)
+        let trashed = try VideoCompressor.revert(result)
+        defer { trashed.map { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: input.path), "the original stays")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: result.outputURL.path), "the compressed file is gone")
+    }
+
+    func testRevertRestoresAReplacedOriginal() throws {
+        let input = try makeVideo(named: "clip.mp4", width: 640, height: 360)
+        let original = try Data(contentsOf: input)
+        let output = OutputLocation.replaceOriginal.destination(for: input)
+        XCTAssertEqual(output, input)
+        let result = try VideoCompressor.compress(input: input, output: output, profile: .high, ffmpeg: ffmpeg, replaceOriginal: true)
+        guard let trashedOriginal = result.trashedURL else { throw XCTSkip("no Trash to restore the original from") }
+        let trashed = try VideoCompressor.revert(result)
+        defer { trashed.map { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertEqual(try Data(contentsOf: input), original, "the original is back in its place")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: trashedOriginal.path), "and no longer in the Trash")
+    }
+
+    func testRevertRestoresAnOriginalReplacedByAnotherContainer() throws {
+        let input = try makeVideo(named: "clip.mkv", width: 640, height: 360)
+        let output = OutputLocation.replaceOriginal.destination(for: input, pathExtension: "mp4")
+        let result = try VideoCompressor.compress(input: input, output: output, profile: .high, ffmpeg: ffmpeg, replaceOriginal: true)
+        guard result.trashedURL != nil else { throw XCTSkip("no Trash to restore the original from") }
+        let trashed = try VideoCompressor.revert(result)
+        defer { trashed.map { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: input.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
+    func testRevertLeavesFilesAloneWhenTheOriginalIsGone() throws {
+        let input = try makeVideo(named: "clip.mp4", width: 640, height: 360)
+        let result = try compress(input, .high)
+        try FileManager.default.removeItem(at: input)
+        XCTAssertThrowsError(try VideoCompressor.revert(result)) {
+            XCTAssertEqual($0 as? RevertError, .originalMissing(input))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: result.outputURL.path), "the compressed file is kept")
+    }
+
+    func testRevertWithNothingToRevert() {
+        let url = dir.appendingPathComponent("clip.mp4")
+        let result = CompressionResult(inputURL: url, outputURL: url, originalSize: 1, compressedSize: 1, keptOriginal: true)
+        XCTAssertThrowsError(try VideoCompressor.revert(result)) {
+            XCTAssertEqual($0 as? RevertError, .nothingToRevert)
+        }
+    }
+
     func testFailsOnFilesThatAreNotVideos() throws {
         let text = dir.appendingPathComponent("notes.mp4")
         try Data("not a video".utf8).write(to: text)

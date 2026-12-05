@@ -94,6 +94,11 @@ struct BatchView: View {
         Button("Show in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting(items.map(file))
         }
+        let revertible = items.filter { model.canRevert($0) }
+        Button(revertible.count > 1 ? "Revert \(revertible.count) Files to Originals" : "Revert to Original") {
+            model.revert(revertible)
+        }
+        .disabled(revertible.isEmpty)
         Divider()
         Button("Remove from List") {
             items.forEach(model.remove)

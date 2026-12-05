@@ -69,6 +69,9 @@ struct FileHistorySidebar: View {
                     NSWorkspace.shared.activateFileViewerSelecting(entries.map(\.outputURL))
                 }
                 Divider()
+                Button("Revert to Original") { model.revertHistory(ids) }
+                    .disabled(!entries.contains { !$0.keptOriginal })
+                    .help("Move the compressed file to the Trash and restore the original")
                 Button("Remove from History") { model.removeHistory(ids) }
             }
         } primaryAction: { ids in
