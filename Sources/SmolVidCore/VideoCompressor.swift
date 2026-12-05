@@ -61,6 +61,24 @@ public enum CompressionError: LocalizedError, Equatable {
     }
 }
 
+/// Why a compression could not be undone.
+public enum RevertError: LocalizedError, Equatable {
+    /// The original was kept, so there is nothing to undo.
+    case nothingToRevert
+    /// The original is gone, e.g. the Trash was emptied.
+    case originalMissing(URL)
+    /// Another file now has the original's name.
+    case occupied(URL)
+
+    public var errorDescription: String? {
+        switch self {
+        case .nothingToRevert: "The original was kept, so there is nothing to revert."
+        case .originalMissing(let url): "The original “\(url.lastPathComponent)” no longer exists."
+        case .occupied(let url): "Another file named “\(url.lastPathComponent)” is in the original’s place."
+        }
+    }
+}
+
 public enum VideoCompressor {
     /// The file name extension of the compressed version of `input`. Re-encoded videos are written as
     /// MP4 (QuickTime movies stay QuickTime movies); copied streams keep their container.
@@ -125,6 +143,32 @@ public enum VideoCompressor {
             originalSize: originalSize, compressedSize: compressedSize, keptOriginal: false,
             trashedURL: trashedURL, details: CompressionDetails(before: info, after: after)
         )
+    }
+
+    /// Undoes a compression: moves the compressed file to the Trash and, when the original was replaced,
+    /// puts it back from the Trash where it was. Returns where the compressed file went in the Trash, if
+    /// it still existed.
+    ///
+    /// Checks first that the original can be restored, so that a failure leaves both files as they were.
+    @discardableResult
+    public static func revert(_ result: CompressionResult) throws -> URL? {
+        guard !result.keptOriginal else { throw RevertError.nothingToRevert }
+        let fm = FileManager.default
+        let input = result.inputURL, output = result.outputURL
+        let outputIsInput = output.standardizedFileURL == input.standardizedFileURL
+        if let trashed = result.trashedURL {
+            guard fm.fileExists(atPath: trashed.path) else { throw RevertError.originalMissing(input) }
+            if !outputIsInput, fm.fileExists(atPath: input.path) { throw RevertError.occupied(input) }
+            var trashedOutput: URL?
+            if fm.fileExists(atPath: output.path) { trashedOutput = try trash(output) }
+            try fm.moveItem(at: trashed, to: input)
+            return trashedOutput
+        } else {
+            // Without a copy in the Trash, the original is the input itself, which must not be the output.
+            guard !outputIsInput, fm.fileExists(atPath: input.path) else { throw RevertError.originalMissing(input) }
+            guard fm.fileExists(atPath: output.path) else { return nil }
+            return try trash(output)
+        }
     }
 
     public static func fileSize(_ url: URL) -> Int64 {

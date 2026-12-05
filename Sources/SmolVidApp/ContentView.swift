@@ -191,6 +191,17 @@ struct CompressControls: View {
             .labelsHidden()
             .fixedSize()
             .disabled(model.isCompressing)
+            let revertible = model.revertible
+            if !revertible.isEmpty {
+                Button {
+                    model.revert(revertible)
+                } label: {
+                    Label(revertTitle(revertible.count), systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help(revertible.count == 1 ? "Move the compressed file to the Trash and restore the original" : "Move the compressed files to the Trash and restore the originals")
+            }
             if model.isCompressing {
                 VStack(spacing: 3) {
                     ProgressView(value: model.runProgress)
@@ -216,6 +227,11 @@ struct CompressControls: View {
         let count = model.compressibleCount
         let files = count == 1 ? "1 File" : "\(count) Files"
         return model.compressesAgain ? "Compress \(files) Again" : "Compress \(files)"
+    }
+
+    private func revertTitle(_ count: Int) -> String {
+        guard model.isBatch else { return "Revert to Original" }
+        return count == 1 ? "Revert 1 File to Original" : "Revert \(count) Files to Originals"
     }
 
     /// The time left once a run is projected to take a while, the percentage before.

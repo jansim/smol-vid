@@ -261,6 +261,93 @@ final class AppModel {
         if items.isEmpty { close() }
     }
 
+    // MARK: Reverting
+
+    /// Whether the item's compression can be undone: it made a new file, and no run is going on.
+    func canRevert(_ item: VideoItem) -> Bool {
+        !isCompressing && item.result.map { !$0.keptOriginal } == true
+    }
+
+    /// The shown files whose compression can be undone.
+    var revertible: [VideoItem] { items.filter { canRevert($0) } }
+
+    /// Undoes the compression of each file: the compressed file goes to the Trash, a replaced original
+    /// comes back from it, and the file is shown as it was before compressing.
+    func revert(_ targets: [VideoItem]) {
+        guard !isCompressing else { return }
+        var failures: [String] = []
+        for item in targets where canRevert(item) {
+            guard let result = item.result else { continue }
+            let entryID = history.first { Self.matches($0, result) }?.id
+            if let failure = revert(result, entryID: entryID) {
+                failures.append(failure)
+            } else {
+                restore(item, result)
+            }
+        }
+        report(failures)
+    }
+
+    /// Undoes the compressions of history entries, and of the shown files they belong to.
+    func revertHistory(_ ids: Set<HistoryEntry.ID>) {
+        guard !isCompressing else { return }
+        var failures: [String] = []
+        for entry in history where ids.contains(entry.id) && !entry.keptOriginal {
+            let result = entry.result
+            if let failure = revert(result, entryID: entry.id) {
+                failures.append(failure)
+                continue
+            }
+            for item in items {
+                if let shown = item.result, Self.matches(entry, shown) { restore(item, shown) }
+            }
+        }
+        report(failures)
+    }
+
+    /// Undoes one compression and drops its history entry; returns what went wrong, if anything did.
+    private func revert(_ result: CompressionResult, entryID: HistoryEntry.ID?) -> String? {
+        do {
+            try VideoCompressor.revert(result)
+        } catch {
+            return "\(result.inputURL.lastPathComponent): \(error.localizedDescription)"
+        }
+        if let entryID {
+            history.removeAll { $0.id == entryID }
+            if selectedHistoryID == entryID { selectedHistoryID = nil }
+        }
+        return nil
+    }
+
+    /// Shows a file as it was before it was compressed, ready to be compressed again.
+    private func restore(_ item: VideoItem, _ result: CompressionResult) {
+        item.url = result.inputURL
+        item.originalSize = VideoCompressor.fileSize(result.inputURL)
+        item.status = .ready
+        item.progress = 0
+        item.profileName = nil
+        item.compressedInfo = nil
+        item.compressedThumbnail = nil
+        if compareItem === item { compareItem = nil }
+    }
+
+    /// Whether a history entry records this compression. The newest entry wins, as the history is
+    /// newest first.
+    private static func matches(_ entry: HistoryEntry, _ result: CompressionResult) -> Bool {
+        entry.inputURL.standardizedFileURL == result.inputURL.standardizedFileURL
+            && entry.outputURL.standardizedFileURL == result.outputURL.standardizedFileURL
+            && entry.keptOriginal == result.keptOriginal
+    }
+
+    private func report(_ failures: [String]) {
+        guard !failures.isEmpty else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = failures.count == 1 ? "The file couldn’t be reverted." : "\(failures.count) files couldn’t be reverted."
+        alert.informativeText = failures.joined(separator: "\n")
+        alert.runModal()
+    }
+
     /// Reads what's in a newly added file; files ffmpeg can't read are marked as failed.
     private func loadDetails(for item: VideoItem, thumbnail: Bool) {
         let url = item.url
