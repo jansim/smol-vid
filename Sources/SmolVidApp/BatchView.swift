@@ -25,8 +25,10 @@ struct BatchView: View {
                         }
                         BatchRow(item: item, isSelected: selection.contains(item.id))
                             .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { open(item) }
+                            // The double-click runs alongside the single click rather than ahead of it,
+                            // so selecting doesn't wait to see whether a second click follows.
                             .onTapGesture { click(item) }
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { open(item) })
                             .contextMenu { menu(for: item) }
                     }
                 }
@@ -69,6 +71,8 @@ struct BatchView: View {
 
     /// Click selects one row, Command-click toggles a row, Shift-click selects a range.
     private func click(_ item: VideoItem) {
+        // The second click of a double-click opens; the first already selected.
+        guard (NSApp.currentEvent?.clickCount ?? 1) < 2 else { return }
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
             if selection.remove(item.id) == nil { selection.insert(item.id) }
